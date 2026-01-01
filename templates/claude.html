@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chat & Call</title>
+    <style>
+        @import url("https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;700&display=swap");
+        :root {
+            --bg: #0f172a; --panel: #1e293b; --border: #334155; --primary: #3b82f6;
+            --text: #f8fafc; --muted: #94a3b8; --danger: #ef4444; --success: #22c55e;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; outline: none; }
+        body { font-family: 'Outfit', sans-serif; background: var(--bg); color: var(--text); height: 100vh; overflow: hidden; }
+        
+        /* Layout */
+        .app { display: flex; height: 100%; width: 100%; }
+        .sidebar { width: 300px; background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; }
+        .main { flex: 1; display: flex; flex-direction: column; position: relative; }
+        
+        /* Components */
+        .header { padding: 15px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; background: rgba(30,41,59,0.9); }
+        .user-me { padding: 15px; background: rgba(0,0,0,0.2); display: flex; align-items: center; gap: 10px; }
+        .avatar { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; border: 2px solid var(--primary); }
+        .list { flex: 1; overflow-y: auto; padding: 10px; }
+        
+        .user-row { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 8px; cursor: pointer; transition: 0.2s; margin-bottom: 5px; }
+        .user-row:hover { background: rgba(255,255,255,0.05); }
+        .user-row.active { background: var(--primary); }
+        .user-actions { margin-left: auto; display: flex; gap: 5px; }
+        
+        .btn { border: none; padding: 8px 12px; border-radius: 6px; cursor: pointer; background: var(--panel); color: var(--text); border: 1px solid var(--border); transition: 0.2s; }
+        .btn:hover { background: var(--primary); border-color: var(--primary); }
+        .btn-icon { width: 32px; height: 32px; padding: 0; display: flex; align-items: center; justify-content: center; }
+        
+        /* Chat */
+        .chat-area { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 15px; }
+        .msg { display: flex; gap: 10px; max-width: 80%; }
+        .msg.own { align-self: flex-end; flex-direction: row-reverse; }
+        .msg-bubble { background: var(--panel); padding: 10px 15px; border-radius: 12px; border: 1px solid var(--border); }
+        .msg.own .msg-bubble { background: var(--primary); border-color: transparent; }
+        .msg-img { max-width: 200px; border-radius: 8px; margin-top: 5px; display: block; }
+        
+        .input-area { padding: 20px; background: var(--panel); display: flex; gap: 10px; border-top: 1px solid var(--border); }
+        .input-box { flex: 1; background: var(--bg); border: 1px solid var(--border); padding: 10px; border-radius: 8px; color: var(--text); }
+        
+        /* Login */
+        .login-overlay { position: fixed; inset: 0; background: var(--bg); z-index: 100; display: flex; align-items: center; justify-content: center; }
+        .login-card { background: var(--panel); padding: 30px; border-radius: 12px; border: 1px solid var(--border); width: 350px; text-align: center; }
+        .login-card input { width: 100%; margin: 10px 0; padding: 10px; background: var(--bg); border: 1px solid var(--border); color: white; border-radius: 6px; }
+        .login-btn { width: 100%; background: var(--primary); color: white; padding: 10px; margin-top: 10px; }
+
+        /* Call Modal */
+        .call-modal { position: fixed; inset: 0; background: #000; z-index: 50; display: none; flex-direction: column; }
+        .call-modal.active { display: flex; }
+        .video-stage { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; }
+        
+        video { width: 100%; height: 100%; object-fit: contain; }
+        
+        .avatar-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #1e1e1e; z-index: 10; }
+        .avatar-overlay img { width: 150px; height: 150px; border-radius: 50%; border: 4px solid var(--primary); animation: pulse 2s infinite; }
+        
+        .local-pip { position: absolute; bottom: 20px; right: 20px; width: 200px; height: 150px; background: #222; border-radius: 8px; overflow: hidden; border: 2px solid #555; z-index: 20; }
+        .local-pip video { transform: scaleX(-1); object-fit: cover; }
+        .local-overlay { position: absolute; inset: 0; background: #222; display: flex; align-items: center; justify-content: center; z-index: 21; }
+        .local-overlay img { width: 60px; height: 60px; border-radius: 50%; }
+
+        .controls { height: 80px; background: #111; display: flex; justify-content: center; align-items: center; gap: 20px; }
+        .ctrl-btn { width: 50px; height: 50px; border-radius: 50%; border: none; font-size: 20px; cursor: pointer; background: #333; color: white; transition: 0.2s; }
+        .ctrl-btn:hover { background: #444; }
+        .ctrl-btn.off { background: var(--text); color: #000; position: relative; }
+        .ctrl-btn.off::after { content: "/"; position: absolute; font-size: 30px; left: 18px; color: var(--danger); font-weight: bold; }
+        .ctrl-btn.hangup { background: var(--danger); }
+
+        /* Notifications */
+        .incoming-call { position: fixed; top: 20px; right: 20px; background: var(--panel); padding: 20px; border-radius: 12px; border: 1px solid var(--border); display: none; z-index: 60; box-shadow: 0 10px 30px rgba(0,0,0,0.5); animation: slideIn 0.3s; }
+        .incoming-call.active { display: block; }
+        @keyframes slideIn { from { transform: translateX(100%); } to { transform: translateX(0); } }
+        @keyframes pulse { 0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7); } 70% { transform: scale(1.05); box-shadow: 0 0 0 10px rgba(59, 130, 246, 0); } 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); } }
+        
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+    <!-- AUDIO FILES (Preloaded from CDN) -->
+    <audio id="snd-msg" src="https://assets.mixkit.co/active_storage/sfx/2354/2354-preview.mp3"></audio>
+    <audio id="snd-ring" src="https://assets.mixkit.co/active_storage/sfx/1359/1359-preview.mp3" loop></audio>
+    <audio id="snd-connect" src="https://assets.mixkit.co/active_storage/sfx/1361/1361-preview.mp3"></audio>
+    <audio id="snd-end" src="https://assets.mixkit.co/active_storage/sfx/2568/2568-preview.mp3"></audio>
+
+    <!-- Login -->
+    <div class="login-overlay" id="login">
+        <div class="login-card">
+            <h2 style="margin-bottom: 20px;">Join Global Chat</h2>
+            <input type="text" id="nick" placeholder="Nickname">
+            <input type="file" id="ava" accept="image/*">
+            <button class="login-btn" onclick="join()">Start</button>
+        </div>
+    </div>
+
+    <!-- App -->
+    <div class="app">
+        <div class="sidebar">
+            <div class="header">
+                <h3>Chats</h3>
+                <span id="online-count" style="font-size: 12px; background: var(--primary); padding: 2px 6px; border-radius: 10px;">0</span>
+            </div>
+            <div class="user-me">
+                <img id="my-ava" class="avatar" src="">
+                <div style="font-weight: bold;" id="my-name">...</div>
+            </div>
+            <div class="list" id="user-list"></div>
+        </div>
+        
+        <div class="main">
+            <div class="header">
+                <h3 id="chat-title">Global Chat</h3>
+                <button class="btn" onclick="switchChat('global')">Global</button>
+            </div>
+            <div class="chat-area" id="msgs"></div>
+            <div class="input-area">
+                <button class="btn btn-icon" onclick="document.getElementById('file-in').click()">📎</button>
+                <input type="file" id="file-in" hidden onchange="uploadFile(this)">
+                <input type="text" class="input-box" id="msg-in" placeholder="Type message..." onkeypress="if(event.key==='Enter') send()">
+                <button class="btn btn-icon" onclick="send()">➤</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Call UI -->
+    <div class="call-modal" id="call-ui">
+        <div class="video-stage">
+            <!-- Remote -->
+            <video id="vid-rem" autoplay playsinline></video>
+            <div class="avatar-overlay hidden" id="ovl-rem">
+                <img id="img-rem" src="">
+                <p style="position: absolute; bottom: 20%; color: white;">Remote Camera Off</p>
+            </div>
+            
+            <!-- Local -->
+            <div class="local-pip">
+                <video id="vid-loc" autoplay playsinline muted></video>
+                <div class="local-overlay hidden" id="ovl-loc">
+                    <img id="img-loc" src="">
+                </div>
+            </div>
+        </div>
+        <div class="controls">
+            <button class="ctrl-btn" onclick="toggle('audio', this)">🎤</button>
+            <button class="ctrl-btn" onclick="toggle('video', this)">📹</button>
+            <button class="ctrl-btn hangup" onclick="hangup()">📞</button>
+        </div>
+    </div>
+
+    <!-- Incoming Alert -->
+    <div class="incoming-call" id="alert-call">
+        <div style="display: flex; gap: 15px; align-items: center; margin-bottom: 15px;">
+            <img id="alert-img" class="avatar" style="width: 50px; height: 50px;">
+            <div>
+                <h4 id="alert-name">User</h4>
+                <small>is calling...</small>
+            </div>
+        </div>
+        <div style="display: flex; gap: 10px;">
+            <button class="btn" style="flex:1; background:var(--success); color:white; border:none;" onclick="answer()">Accept</button>
+            <button class="btn" style="flex:1; background:var(--danger); color:white; border:none;" onclick="reject()">Reject</button>
+        </div>
+    </div>
+
+    <script>
+        // STATE
+        const state = {
+            me: null,
+            chat: 'global',
+            users: [],
+            pc: null,
+            stream: null,
+            peerId: null,
+            offer: null,
+            callType: 'video',
+            iceQueue: [], // CRITICAL: Queue for ICE candidates
+            isCallActive: false
+        };
+
+        const sounds = {
+            msg: document.getElementById('snd-msg'),
+            ring: document.getElementById('snd-ring'),
+            connect: document.getElementById('snd-connect'),
+            end: document.getElementById('snd-end')
+        };
+
+        // STUN Servers (Essential for NAT traversal USA<->KGZ)
+        // Note: Free STUN is usually enough for 80% of calls. 
+        // For 100% reliability (Symmetric NAT), you need a TURN server (paid).
+        const rtcConfig = {
+            iceServers: [
+                { urls: "stun:stun.l.google.com:19302" },
+                { urls: "stun:stun1.l.google.com:19302" },
+                { urls: "stun:stun2.l.google.com:19302" },
+                { urls: "stun:global.stun.twilio.com:3478" } 
+            ]
+        };
+
+        // --- CORE FUNCTIONS ---
+
+        async function join() {
+            const btn = document.querySelector('.login-btn');
+            btn.disabled = true; btn.textContent = "Connecting...";
+            
+            const fd = new FormData();
+            fd.append('username', document.getElementById('nick').value || 'User');
+            if(document.getElementById('ava').files[0]) fd.append('avatar', document.getElementById('ava').files[0]);
+
+            try {
+                const res = await fetch('/api/connect', { method: 'POST', body: fd });
+                state.me = await res.json();
+                
+                document.getElementById('my-name').textContent = state.me.username;
+                document.getElementById('my-ava').src = state.me.avatar;
+                document.getElementById('img-loc').src = state.me.avatar; // For call UI
+                document.getElementById('login').classList.add('hidden');
+                
+                initSSE();
+            } catch(e) { alert("Connection Error"); btn.disabled=false; }
+        }
+
+        function initSSE() {
+            const evt = new EventSource(`/api/events/${state.me.user_id}`);
+            evt.onmessage = e => handleEvent(JSON.parse(e.data));
+        }
+
+        function handleEvent(d) {
+            switch(d.type) {
+                case 'user_list': 
+                    state.users = d.users.filter(u => u.user_id !== state.me.user_id);
+                    renderUsers();
+                    break;
+                case 'global_message': 
+                    if(state.chat === 'global') addMsg(d, d.from_user_id === state.me.user_id);
+                    else if(d.from_user_id !== state.me.user_id) play('msg');
+                    break;
+                case 'private_message':
+                    const isMe = d.from_user_id === state.me.user_id;
+                    const partner = isMe ? d.to_user_id : d.from_user_id;
+                    if(state.chat === partner) addMsg(d, isMe);
+                    else if(!isMe) { play('msg'); alert(`Msg from ${d.username}`); }
+                    break;
+                    
+                // WebRTC Signaling
+                case 'webrtc_offer': onOffer(d); break;
+                case 'webrtc_answer': onAnswer(d); break;
+                case 'webrtc_ice_candidate': onIce(d); break;
+                case 'call_rejected': 
+                    alert('Call Rejected'); 
+                    stopRing(); 
+                    cleanup(); 
+                    break;
+                case 'call_ended': 
+                    play('end'); 
+                    cleanup(); // SYNC HANGUP: Remote hung up, so we clean up immediately
+                    break; 
+                case 'media_update': updateRemoteMedia(d); break;
+            }
+        }
+
+        // --- MESSAGING ---
+
+        function renderUsers() {
+            const el = document.getElementById('user-list');
+            el.innerHTML = '';
+            document.getElementById('online-count').textContent = state.users.length + 1;
+            
+            state.users.forEach(u => {
+                const div = document.createElement('div');
+                div.className = `user-row ${state.chat === u.user_id ? 'active' : ''}`;
+                div.innerHTML = `
+                    <img src="${u.avatar}" class="avatar">
+                    <div style="flex:1; overflow:hidden;">${u.username}</div>
+                    <div class="user-actions">
+                        <button class="btn btn-icon" onclick="call('${u.user_id}', 'video', '${u.avatar}')">📹</button>
+                        <button class="btn btn-icon" onclick="call('${u.user_id}', 'audio', '${u.avatar}')">📞</button>
+                    </div>
+                `;
+                div.onclick = (e) => { if(!e.target.closest('button')) switchChat(u.user_id, u.username); };
+                el.appendChild(div);
+            });
+        }
+
+        function switchChat(id, name) {
+            state.chat = id;
+            document.getElementById('chat-title').textContent = name || 'Global Chat';
+            document.getElementById('msgs').innerHTML = '';
+            renderUsers();
+        }
+
+        async function send() {
+            const txt = document.getElementById('msg-in');
+            if(!txt.value.trim()) return;
+            await postMsg({ message: txt.value });
+            txt.value = '';
+        }
+
+        async function uploadFile(inp) {
+            if(!inp.files[0]) return;
+            const fd = new FormData(); fd.append('file', inp.files[0]);
+            const res = await fetch('/upload', {method:'POST', body:fd});
+            const data = await res.json();
+            await postMsg({ media_url: data.url });
+        }
+
+        async function postMsg(pl) {
+            pl.type = state.chat === 'global' ? 'global_message' : 'private_message';
+            pl.user_id = state.me.user_id;
+            if(state.chat !== 'global') pl.to_user_id = state.chat;
+            await fetch('/api/message', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(pl)});
+        }
+
+        function addMsg(d, own) {
+            if(!own) play('msg');
+            const div = document.createElement('div');
+            div.className = `msg ${own ? 'own' : ''}`;
+            div.innerHTML = `
+                <div class="msg-bubble">
+                    ${!own ? `<small style="color:var(--primary)">${d.username}</small><br>` : ''}
+                    ${d.message || ''}
+                    ${d.media_url ? `<img src="${d.media_url}" class="msg-img">` : ''}
+                </div>`;
+            const box = document.getElementById('msgs');
+            box.appendChild(div);
+            box.scrollTop = box.scrollHeight;
+        }
+
+        // --- CALLING LOGIC (The Fix) ---
+
+        async function call(id, type, avatar) {
+            state.peerId = id;
+            state.callType = type;
+            document.getElementById('img-rem').src = avatar;
+            
+            try {
+                // 1. Get Media First
+                await getMedia(type);
+                
+                // 2. Create PC & Tracks
+                createPC();
+                state.stream.getTracks().forEach(t => state.pc.addTrack(t, state.stream));
+                
+                // 3. Create Offer
+                const offer = await state.pc.createOffer();
+                await state.pc.setLocalDescription(offer);
+                
+                // 4. Send Signal
+                signal('webrtc_offer', { to_user_id: id, offer: offer, call_type: type });
+                
+                showCallUI();
+                play('ring'); // Play ringtone while waiting
+                
+            } catch(e) { console.error(e); alert("Device Error: Check Camera/Mic permissions"); }
+        }
+
+        function createPC() {
+            state.pc = new RTCPeerConnection(rtcConfig);
+            state.iceQueue = []; // Reset queue
+
+            state.pc.onicecandidate = e => {
+                if (e.candidate) signal('webrtc_ice_candidate', { to_user_id: state.peerId, candidate: e.candidate });
+            };
+
+            state.pc.ontrack = e => {
+                document.getElementById('vid-rem').srcObject = e.streams[0];
+                play('connect'); // Connected sound
+                stopRing();
+            };
+
+            state.pc.onconnectionstatechange = () => {
+                if(state.pc.connectionState === 'disconnected') cleanup();
+            };
+        }
+
+        async function onOffer(d) {
+            if(state.isCallActive) return signal('call_rejected', { to_user_id: d.from_user_id });
+            
+            state.peerId = d.from_user_id;
+            state.offer = d.offer;
+            state.callType = d.call_type;
+            
+            document.getElementById('alert-name').textContent = d.username;
+            document.getElementById('alert-img').src = d.avatar;
+            document.getElementById('img-rem').src = d.avatar;
+            document.getElementById('alert-call').classList.add('active');
+            play('ring');
+        }
+
+        async function answer() {
+            document.getElementById('alert-call').classList.remove('active');
+            stopRing();
+            
+            try {
+                await getMedia(state.callType);
+                createPC();
+                state.stream.getTracks().forEach(t => state.pc.addTrack(t, state.stream));
+                
+                // CRITICAL: Set Remote Desc -> Process Queue -> Create Answer
+                await state.pc.setRemoteDescription(new RTCSessionDescription(state.offer));
+                processIceQueue(); // Flush candidates received early
+                
+                const answer = await state.pc.createAnswer();
+                await state.pc.setLocalDescription(answer);
+                
+                signal('webrtc_answer', { to_user_id: state.peerId, answer: answer });
+                showCallUI();
+                
+            } catch(e) { console.error(e); cleanup(); }
+        }
+
+        function reject() {
+            document.getElementById('alert-call').classList.remove('active');
+            stopRing();
+            signal('call_rejected', { to_user_id: state.peerId });
+        }
+
+        async function onAnswer(d) {
+            if(!state.pc) return;
+            await state.pc.setRemoteDescription(new RTCSessionDescription(d.answer));
+            stopRing();
+        }
+
+        async function onIce(d) {
+            // FIX: If remote description isn't set yet, queue the candidate!
+            if (!state.pc) return;
+            
+            if (!state.pc.remoteDescription) {
+                state.iceQueue.push(d.candidate);
+            } else {
+                await state.pc.addIceCandidate(new RTCIceCandidate(d.candidate));
+            }
+        }
+        
+        async function processIceQueue() {
+            while(state.iceQueue.length > 0) {
+                const c = state.iceQueue.shift();
+                await state.pc.addIceCandidate(new RTCIceCandidate(c));
+            }
+        }
+
+        // --- MEDIA & UI ---
+
+        async function getMedia(type) {
+            state.stream = await navigator.mediaDevices.getUserMedia({
+                audio: true,
+                video: type === 'video' ? { width: 1280, height: 720 } : false
+            });
+            document.getElementById('vid-loc').srcObject = state.stream;
+            
+            // Reset UI toggles
+            document.querySelectorAll('.ctrl-btn').forEach(b => b.classList.remove('off'));
+            document.getElementById('ovl-loc').classList.add('hidden');
+            document.getElementById('ovl-rem').classList.add('hidden');
+        }
+
+        function toggle(kind, btn) {
+            const track = kind==='video' ? state.stream.getVideoTracks()[0] : state.stream.getAudioTracks()[0];
+            if(!track) return;
+            track.enabled = !track.enabled;
+            btn.classList.toggle('off', !track.enabled);
+            
+            if(kind === 'video') {
+                // Update local UI
+                if(!track.enabled) document.getElementById('ovl-loc').classList.remove('hidden');
+                else document.getElementById('ovl-loc').classList.add('hidden');
+                
+                // Tell remote
+                signal('media_update', { to_user_id: state.peerId, video_enabled: track.enabled });
+            }
+        }
+        
+        function updateRemoteMedia(d) {
+            if(d.video_enabled) document.getElementById('ovl-rem').classList.add('hidden');
+            else document.getElementById('ovl-rem').classList.remove('hidden');
+        }
+
+        function hangup() {
+            signal('call_ended', { to_user_id: state.peerId });
+            play('end');
+            cleanup();
+        }
+
+        function cleanup() {
+            if(state.stream) state.stream.getTracks().forEach(t => t.stop());
+            if(state.pc) state.pc.close();
+            state.stream = null;
+            state.pc = null;
+            state.isCallActive = false;
+            
+            document.getElementById('call-ui').classList.remove('active');
+            stopRing();
+        }
+
+        function signal(type, data) {
+            fetch('/api/message', {
+                method:'POST', headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({ type, user_id: state.me.user_id, ...data })
+            });
+        }
+
+        function showCallUI() {
+            document.getElementById('call-ui').classList.add('active');
+            state.isCallActive = true;
+        }
+
+        // --- SOUNDS ---
+        function play(key) {
+            try {
+                sounds[key].currentTime = 0;
+                sounds[key].play().catch(e => console.log("Autoplay blocked"));
+            } catch(e) {}
+        }
+        function stopRing() {
+            sounds.ring.pause();
+            sounds.ring.currentTime = 0;
+        }
+
+        // Enter key for login
+        document.getElementById("nick").addEventListener("keypress", e => { if(e.key==="Enter") join(); });
+
+    </script>
+</body>
+</html>
